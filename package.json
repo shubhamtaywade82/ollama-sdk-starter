@@ -6,6 +6,7 @@
   "description": "Runnable starter for @nemesis-oss/ollama-sdk — structured outputs, tool-calling agents, streaming reasoning. Works with zero daemon (built-in mock server) or against a live Ollama.",
   "scripts": {
     "demo": "tsx src/01-structured-output.ts && tsx src/02-tool-calling-agent.ts && tsx src/03-streaming-reasoning.ts && tsx src/04-rag-embed-batch.ts && tsx src/05-mcp-tools.ts && tsx src/06-filesystem-mcp.ts",
+    "demo:all": "tsx src/01-structured-output.ts && tsx src/02-tool-calling-agent.ts && tsx src/03-streaming-reasoning.ts && tsx src/04-rag-embed-batch.ts && tsx src/05-mcp-tools.ts && tsx src/06-filesystem-mcp.ts && tsx src/07-multi-agent-router.ts && tsx src/08-kv-cache-session.ts",
     "demo:structured": "tsx src/01-structured-output.ts",
     "demo:agent": "tsx src/02-tool-calling-agent.ts",
     "demo:streaming": "tsx src/03-streaming-reasoning.ts",
