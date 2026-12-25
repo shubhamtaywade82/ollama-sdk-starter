@@ -17,6 +17,7 @@ import {
   createMockOllamaServer,
   type OllamaMockServer,
 } from '@nemesis-oss/ollama-sdk/testing';
+import { startOpenCodeBridge } from './opencode-bridge.js';
 
 export interface StarterRuntime {
   /** Ready-to-use client, pointed at the live daemon or the mock server. */
@@ -76,11 +77,47 @@ async function initDemoRuntime(): Promise<StarterRuntime> {
   };
 }
 
+async function initOpenCodeRuntime(apiKey: string): Promise<StarterRuntime> {
+  const embedFallbackBaseUrl = process.env['OLLAMA_BASE_URL'];
+  const bridge = await startOpenCodeBridge({
+    apiKey,
+    defaultModel: process.env['OPENCODE_MODEL'],
+    embedFallbackBaseUrl,
+  });
+  const timeoutMs = process.env['OLLAMA_TIMEOUT_MS']
+    ? Number(process.env['OLLAMA_TIMEOUT_MS'])
+    : 120_000;
+  const client = new OllamaClient({ baseUrl: bridge.baseUrl, timeoutMs });
+  const poolList = bridge.freeModels.map((m) => m.id).join(', ');
+  console.log(
+    `▶ LIVE mode (OpenCode Go) — bridge at ${bridge.baseUrl}, model: ${bridge.model}\n` +
+      `  Free catalog (${bridge.freeModels.length}): ${poolList}\n` +
+      `  Privacy: ${bridge.privacySummary}\n` +
+      `  Set OLLAMA_PROVIDER=ollama to force local Ollama instead.\n`,
+  );
+  return {
+    client,
+    mode: 'live',
+    model: bridge.model,
+    server: undefined,
+    shutdown: async () => {
+      await client.destroy();
+      await bridge.stop();
+    },
+  };
+}
+
 export async function resolveRuntime(): Promise<StarterRuntime> {
   try {
     process.loadEnvFile?.();
   } catch {
     // .env is optional; missing file falls back to mock server
+  }
+
+  const provider = process.env['OLLAMA_PROVIDER'];
+  const openCodeKey = process.env['OPENCODE_API_KEY'];
+  if (openCodeKey && provider !== 'ollama') {
+    return initOpenCodeRuntime(openCodeKey);
   }
 
   const baseUrl = process.env['OLLAMA_BASE_URL'];
