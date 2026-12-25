@@ -5,41 +5,31 @@
  * model ids) and spreads Planner / Builder / Reviewer across them, each pinned
  * to its own `x-opencode-session` id:
  *
- *   Plan -> Build -> Verify (tsc --strict) -> Review -> Revise (when needed)
+ *   Plan -> Build -> Verify (tsc or ruby -w -c) -> Review -> Revise (when needed)
  *
  * Usage:
  *   npm run demo:opencode-multi-agent
- *   npm run demo:opencode-multi-agent -- --show-thinking --task "Write an LRU cache"
- *   npm run demo:opencode-multi-agent -- --max-tokens 8192 --no-verify --no-log
+ *   npm run demo:opencode-multi-agent -- --lang ruby --preset oop
+ *   npm run demo:opencode-multi-agent -- --lang ts --preset oop --show-thinking
+ *   npm run demo:opencode-multi-agent -- --lang ruby --task "Build a RetryPolicy class"
  */
 import { OpenCodeGoClient } from '@nemesis-oss/ollama-sdk';
-import {
-  createAgentTelemetry,
-  type AgentTelemetry,
-  type StageTelemetry,
-} from './support/agent-telemetry.js';
-import {
-  createStageStreamView,
-  renderHeader,
-  renderPipeline,
-  renderSummary,
-  type StageState,
-} from './support/agent-tui.js';
-import {
-  assignRoleModels,
-  discoverFreeModels,
-  formatPrivacySummary,
-} from './support/opencode-models.js';
-import { verifyTypeScriptSnippet } from './support/ts-verify.js';
+import { createAgentTelemetry, type AgentTelemetry, type StageTelemetry } from './support/agent-telemetry.js';
+import { createStageStreamView, renderHeader, renderPipeline, renderSummary, type StageState } from './support/agent-tui.js';
+import { assignRoleModels, discoverFreeModels, formatPrivacySummary } from './support/opencode-models.js';
+import { verifyCodeSnippet, type TargetLang } from './support/ts-verify.js';
 
 type OpenCodeSession = ReturnType<OpenCodeGoClient['session']>;
+type Preset = 'default' | 'oop';
 
 interface CliOptions {
+  readonly lang: TargetLang;
+  readonly preset: Preset;
   readonly task: string;
   readonly showThinking: boolean;
   readonly maxTokens: number;
   readonly writeLog: boolean;
-  readonly verifyTypeScript: boolean;
+  readonly verify: boolean;
 }
 
 interface AgentSpec {
@@ -49,27 +39,47 @@ interface AgentSpec {
   readonly systemPrompt: string;
 }
 
-const DEFAULT_TASK =
-  'Write a small TypeScript function `parseRetryAfterMs(header: string | null, nowMs?: number): number | undefined` ' +
-  'that handles RFC 9110 delay-seconds and HTTP-date values, rejecting negative numbers, floats, and invalid dates.';
+const DEFAULT_TASKS: Record<TargetLang, Record<Preset, string>> = {
+  ts: {
+    default:
+      'Write a small TypeScript function `parseRetryAfterMs(header: string | null, nowMs?: number): number | undefined` ' +
+      'that handles RFC 9110 delay-seconds and HTTP-date values, rejecting negative numbers, floats, and invalid dates.',
+    oop:
+      'Design a small, strict TypeScript OOP `TokenBucket` rate-limiter class using composition (injectable clock) ' +
+      'with `tryConsume(tokens?: number): boolean`, `availableTokens`, and `RangeError` input validation.',
+  },
+  ruby: {
+    default:
+      'Write a small Ruby class `RetryAfterParser` with `#parse_ms(header, now_ms:)` handling RFC 9110 delay-seconds ' +
+      'and HTTP-date values, rejecting negative numbers, floats, and invalid dates.',
+    oop:
+      'Design a clean, idiomatic Ruby OOP `LRUCache` (with `#get`, `#set`, `#key?`, `#delete`, `#size`, ' +
+      '`ArgumentError` on invalid capacity, and composition over inheritance). Include `# frozen_string_literal: true`.',
+  },
+};
 
 function parseArgs(argv: readonly string[]): CliOptions {
+  let lang: TargetLang = 'ts';
+  let preset: Preset = 'default';
   let showThinking = false;
   let maxTokens = 8192;
   let writeLog = true;
-  let verifyTypeScript = true;
+  let verify = true;
   const taskParts: string[] = [];
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i] ?? '';
     if (arg === '--show-thinking') showThinking = true;
     else if (arg === '--no-log') writeLog = false;
-    else if (arg === '--no-verify') verifyTypeScript = false;
+    else if (arg === '--no-verify') verify = false;
+    else if (arg === '--lang' && argv[i + 1]) lang = /^rb|ruby$/i.test(argv[++i] ?? '') ? 'ruby' : 'ts';
+    else if (arg === '--preset' && argv[i + 1]) preset = /^oop$/i.test(argv[++i] ?? '') ? 'oop' : 'default';
     else if (arg === '--max-tokens' && argv[i + 1]) maxTokens = Math.max(512, Number(argv[++i]) || 8192);
     else if (arg === '--task' && argv[i + 1]) taskParts.push(argv[++i] ?? '');
     else if (!arg.startsWith('--')) taskParts.push(arg);
   }
-  return { task: taskParts.join(' ').trim() || DEFAULT_TASK, showThinking, maxTokens, writeLog, verifyTypeScript };
+  const task = taskParts.join(' ').trim() || DEFAULT_TASKS[lang][preset];
+  return { lang, preset, task, showThinking, maxTokens, writeLog, verify };
 }
 
 function loadEnv(): void {
@@ -80,31 +90,36 @@ function loadEnv(): void {
   }
 }
 
-function buildAgents(runId: string, models: { planner: string; builder: string; reviewer: string }) {
+function buildAgents(
+  runId: string,
+  models: { planner: string; builder: string; reviewer: string },
+  opts: CliOptions,
+) {
+  const langLabel = opts.lang === 'ruby' ? 'Ruby' : 'TypeScript';
+  const oopNote = opts.preset === 'oop'
+    ? ' Apply pragmatic OOP (single responsibility, clear encapsulation, composition over inheritance, no speculative abstractions).'
+    : '';
+  const codeRules = opts.lang === 'ruby'
+    ? 'Write clean, idiomatic Ruby (`# frozen_string_literal: true`, explicit validation, concise WHY comments only) inside a ```ruby fence.'
+    : 'Write clean, minimal, strict TypeScript (no `any`, concise WHY comments only) inside a ```typescript fence.';
   return {
     Planner: {
       role: 'Planner' as const,
       model: models.planner,
       sessionId: `ses_starter_planner_${runId}`,
-      systemPrompt:
-        'You are a concise senior engineer planning a TypeScript task. ' +
-        'Output a brief bullet plan (max 6 bullets): signature, rules, edge cases.',
+      systemPrompt: `You are a concise senior engineer planning a ${langLabel} task.${oopNote} Output a brief bullet plan (max 6 bullets): public API, rules, edge cases.`,
     },
     Builder: {
       role: 'Builder' as const,
       model: models.builder,
       sessionId: `ses_starter_builder_${runId}`,
-      systemPrompt:
-        'You are a pragmatic TypeScript developer. Write only clean, minimal, ' +
-        'strict TypeScript code (no `any`, concise comments for WHY only).',
+      systemPrompt: `You are a pragmatic ${langLabel} developer.${oopNote} ${codeRules}`,
     },
     Reviewer: {
       role: 'Reviewer' as const,
       model: models.reviewer,
       sessionId: `ses_starter_reviewer_${runId}`,
-      systemPrompt:
-        'You are a strict code reviewer. First line MUST be exactly "VERDICT: PASS" ' +
-        'or "VERDICT: REVISE". Follow with at most 4 short bullet findings.',
+      systemPrompt: `You are a strict ${langLabel} code reviewer.${oopNote} First line MUST be exactly "VERDICT: PASS" or "VERDICT: REVISE". Follow with at most 4 short bullet findings.`,
     },
   };
 }
@@ -126,7 +141,6 @@ async function runStageOnce(ctx: {
   let firstContentMs: number | undefined;
   let thinkingChars = 0;
   let content = '';
-
   const ticker = setInterval(() => {
     view.updateTicker({ stage, model: agent.model, elapsedMs: Date.now() - startedAt, ttftMs, thinkingChars, answerChars: content.length, httpStatus: telemetry.counters.lastEvent });
   }, 120);
@@ -203,8 +217,8 @@ async function fetchUsageSafe(client: OpenCodeGoClient) {
   }
 }
 
-function shouldRevise(review: string, tscFailed: boolean): boolean {
-  return tscFailed || /^\s*VERDICT:\s*REVISE\b/im.test(review);
+function shouldRevise(review: string, verifyFailed: boolean): boolean {
+  return verifyFailed || /^\s*VERDICT:\s*REVISE\b/im.test(review);
 }
 
 async function main(): Promise<void> {
@@ -229,22 +243,18 @@ async function main(): Promise<void> {
     onLifecycleEvent: telemetry.onLifecycleEvent,
   });
 
-  const [freePool, usageBefore] = await Promise.all([
-    discoverFreeModels(client),
-    fetchUsageSafe(client),
-  ]);
+  const [freePool, usageBefore] = await Promise.all([discoverFreeModels(client), fetchUsageSafe(client)]);
   const assignment = assignRoleModels(freePool, {
     planner: process.env['OPENCODE_PLANNER_MODEL'],
     builder: process.env['OPENCODE_BUILDER_MODEL'],
     reviewer: process.env['OPENCODE_REVIEWER_MODEL'],
   });
   const agents = buildAgents(runId, {
-    planner: assignment.planner.id,
-    builder: assignment.builder.id,
-    reviewer: assignment.reviewer.id,
-  });
+    planner: assignment.planner.id, builder: assignment.builder.id, reviewer: assignment.reviewer.id,
+  }, opts);
+  const verifyLabel = opts.verify ? (opts.lang === 'ruby' ? 'ruby -w -c' : 'tsc') : 'off';
   telemetry.setUsageBefore(usageBefore);
-  telemetry.emit('models.discovered', { pool: freePool.map((m) => m.id), assignment });
+  telemetry.emit('models.discovered', { pool: freePool.map((m) => m.id), assignment, lang: opts.lang, preset: opts.preset });
 
   renderHeader({
     runId, traceId: telemetry.traceId, task: opts.task,
@@ -252,15 +262,13 @@ async function main(): Promise<void> {
     roles: Object.values(agents).map((a) => ({ role: a.role, model: a.model })),
     privacySummary: formatPrivacySummary(freePool),
     usage: usageBefore, logPath: telemetry.logPath,
-    showThinking: opts.showThinking, maxTokens: opts.maxTokens, verifyTypeScript: opts.verifyTypeScript,
+    showThinking: opts.showThinking, maxTokens: opts.maxTokens, verifyLabel,
   });
 
   const pipeline: Array<{ name: string; state: StageState }> = [
-    { name: 'Plan', state: 'active' },
-    { name: 'Build', state: 'pending' },
-    { name: 'Verify', state: opts.verifyTypeScript ? 'pending' : 'skipped' },
-    { name: 'Review', state: 'pending' },
-    { name: 'Revise', state: 'pending' },
+    { name: 'Plan', state: 'active' }, { name: 'Build', state: 'pending' },
+    { name: 'Verify', state: opts.verify ? 'pending' : 'skipped' },
+    { name: 'Review', state: 'pending' }, { name: 'Revise', state: 'pending' },
   ];
   const planner = client.session({ id: agents.Planner.sessionId });
   const builder = client.session({ id: agents.Builder.sessionId });
@@ -277,15 +285,15 @@ async function main(): Promise<void> {
     pipeline[1]!.state = draft.metrics.status;
 
     let verifyNote = '';
-    let tscFailed = false;
-    if (opts.verifyTypeScript) {
+    let verifyFailed = false;
+    if (opts.verify) {
       pipeline[2]!.state = 'active';
       renderPipeline(pipeline);
-      const check = await verifyTypeScriptSnippet(draft.content);
-      tscFailed = !check.ok;
+      const check = await verifyCodeSnippet(draft.content, opts.lang);
+      verifyFailed = !check.ok;
       pipeline[2]!.state = check.skipped ? 'skipped' : check.ok ? 'ok' : 'error';
-      verifyNote = `\n\nTypeScript verify:\n${check.summary}`;
-      telemetry.emit('verify.tsc', { ok: check.ok, skipped: check.skipped, summary: check.summary });
+      verifyNote = `\n\nVerification (${verifyLabel}):\n${check.summary}`;
+      telemetry.emit('verify.code', { lang: opts.lang, ok: check.ok, skipped: check.skipped, summary: check.summary });
       console.log(`  [verify] ${check.summary}\n`);
     }
 
@@ -294,14 +302,15 @@ async function main(): Promise<void> {
     const review = await runStageWithRetry({ stage: 'Review', agent: agents.Reviewer, session: reviewer, prompt: `Task:\n${opts.task}\n\nCandidate implementation:\n${draft.content}${verifyNote}`, opts, telemetry });
     pipeline[3]!.state = review.metrics.status;
 
-    if (shouldRevise(review.content, tscFailed)) {
+    if (shouldRevise(review.content, verifyFailed)) {
       pipeline[4]!.state = 'active';
       renderPipeline(pipeline);
-      const revised = await runStageWithRetry({ stage: 'Revise', agent: agents.Builder, session: builder, prompt: `Your previous solution:\n${draft.content}${verifyNote}\n\nReviewer feedback:\n${review.content}\n\nReturn the corrected TypeScript code only.`, opts, telemetry });
+      const langOut = opts.lang === 'ruby' ? 'Ruby' : 'TypeScript';
+      const revised = await runStageWithRetry({ stage: 'Revise', agent: agents.Builder, session: builder, prompt: `Your previous solution:\n${draft.content}${verifyNote}\n\nReviewer feedback:\n${review.content}\n\nReturn the corrected ${langOut} code only.`, opts, telemetry });
       pipeline[4]!.state = revised.metrics.status;
-      if (opts.verifyTypeScript) {
-        const recheck = await verifyTypeScriptSnippet(revised.content);
-        telemetry.emit('verify.tsc.after_revise', { ok: recheck.ok, skipped: recheck.skipped, summary: recheck.summary });
+      if (opts.verify) {
+        const recheck = await verifyCodeSnippet(revised.content, opts.lang);
+        telemetry.emit('verify.code.after_revise', { lang: opts.lang, ok: recheck.ok, skipped: recheck.skipped, summary: recheck.summary });
         console.log(`  [re-verify] ${recheck.summary}\n`);
       }
     } else {

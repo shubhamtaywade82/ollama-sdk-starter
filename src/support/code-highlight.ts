@@ -21,13 +21,42 @@ const TS_TYPES = new Set([
   'null', 'number', 'string', 'symbol', 'unknown',
 ]);
 
-// Single-pass tokenizer avoids corrupting ANSI escape sequences inserted earlier.
+const RUBY_KEYWORDS = new Set([
+  'alias', 'and', 'attr_accessor', 'attr_reader', 'attr_writer', 'begin', 'break',
+  'case', 'class', 'def', 'defined?', 'do', 'else', 'elsif', 'end', 'ensure',
+  'extend', 'false', 'for', 'if', 'in', 'include', 'module', 'next', 'nil', 'not',
+  'or', 'prepend', 'private', 'protected', 'public', 'raise', 'redo', 'require',
+  'require_relative', 'rescue', 'retry', 'return', 'self', 'super', 'then', 'true',
+  'undef', 'unless', 'until', 'when', 'while', 'yield',
+]);
+
+// Single-pass tokenizers avoid corrupting ANSI escape sequences inserted earlier.
 const TOKEN_RE =
   /(\/\/.*$|\/\*.*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\/(?![/*])(?:\\.|\[(?:\\.|[^\]\\])*\]|[^/\\\n])+\/[dgimsuvy]*|\b\d+(?:\.\d+)?\b|\b[A-Za-z_][A-Za-z0-9_]*\b)/g;
 
-/** Highlights a single line of TypeScript/JavaScript source code. */
+const RUBY_TOKEN_RE =
+  /(#.*$|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\/(?![\s=])(?:\\.|\[(?:\\.|[^\]\\])*\]|[^/\\\n])+\/[imxo]*|:[A-Za-z_][A-Za-z0-9_?!]*|@@?[A-Za-z_][A-Za-z0-9_]*|\b\d+(?:_\d+)*(?:\.\d+)?\b|\b[A-Za-z_][A-Za-z0-9_]*[?!]?)/g;
+
+function highlightRubyLine(line: string): string {
+  return line.replace(RUBY_TOKEN_RE, (tok) => {
+    if (tok.startsWith('#')) return ansi('2;3', tok);
+    if (tok.startsWith('"') || tok.startsWith("'")) return ansi('32', tok);
+    if (tok.startsWith('/')) return ansi('33', tok);
+    if (tok.startsWith(':')) return ansi('35', tok);
+    if (tok.startsWith('@')) return ansi('36', tok);
+    if (/^\d/.test(tok)) return ansi('35', tok);
+    if (RUBY_KEYWORDS.has(tok)) return ansi('1;36', tok);
+    if (/^[A-Z]/.test(tok)) return ansi('33', tok);
+    return tok;
+  });
+}
+
+/** Highlights a single line of TypeScript, JavaScript, JSON, or Ruby source code. */
 export function highlightCodeLine(line: string, lang: string): string {
   if (!IS_TTY) return line;
+  if (/^(rb|ruby|gemspec|rake)$/i.test(lang)) {
+    return highlightRubyLine(line);
+  }
   if (lang && !/^(ts|typescript|js|javascript|tsx|jsx|mjs|cjs|json)$/i.test(lang)) {
     return ansi('37', line);
   }
