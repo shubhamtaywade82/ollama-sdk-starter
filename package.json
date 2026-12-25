@@ -15,6 +15,7 @@
     "demo:filesystem": "tsx src/06-filesystem-mcp.ts",
     "demo:router": "tsx src/07-multi-agent-router.ts",
     "demo:cache": "tsx src/08-kv-cache-session.ts",
+    "demo:opencode-multi-agent": "tsx src/09-opencode-multi-agent.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

@@ -64,11 +64,16 @@ async function main(): Promise<void> {
 
   let answer = '';
   let thinking = '';
+  let separated = false;
   for await (const event of stream) {
     if (event.type === 'thinking') {
       thinking += event.data.delta;
       process.stdout.write(`\x1b[2m${event.data.delta}\x1b[0m`); // dim
     } else if (event.type === 'token') {
+      if (thinking.length > 0 && !separated) {
+        process.stdout.write('\n\n');
+        separated = true;
+      }
       answer += event.data.delta;
       process.stdout.write(event.data.delta);
     }
