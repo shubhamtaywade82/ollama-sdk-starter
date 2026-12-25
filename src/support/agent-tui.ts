@@ -63,7 +63,7 @@ export interface TuiHeaderInfo {
   readonly logPath: string | undefined;
   readonly showThinking: boolean;
   readonly maxTokens: number;
-  readonly verifyTypeScript: boolean;
+  readonly verifyLabel: string;
 }
 
 export interface TickerSnapshot {
@@ -84,7 +84,7 @@ export function renderHeader(info: TuiHeaderInfo): void {
   console.log(c.cyan(`╠${bar}╣`));
   console.log(
     `  ${c.dim('run')} ${c.bold(info.runId)}   ${c.dim('trace')} ${info.traceId}   ` +
-      `${c.dim('maxTokens')} ${info.maxTokens}   ${c.dim('verify')} ${info.verifyTypeScript ? 'tsc' : 'off'}   ` +
+      `${c.dim('maxTokens')} ${info.maxTokens}   ${c.dim('verify')} ${info.verifyLabel}   ` +
       `${c.dim('thinking')} ${info.showThinking ? 'stream' : 'ticker'}`,
   );
   if (info.logPath) {

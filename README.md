@@ -45,13 +45,15 @@ npm run demo:opencode-multi-agent -- --show-thinking --task "Write a TypeScript 
 
 Demo 9 flags:
 
+- `--lang ts|ruby` — target language (default: `ts`; runs `tsc --strict` or `ruby -w -c` during Verify)
+- `--preset default|oop` — task & prompt preset (`oop` adds single-responsibility/composition guidance)
 - `--show-thinking` — stream dimmed reasoning deltas live instead of the compact ticker
 - `--task "..."` (or positional args) — override the default task
 - `--max-tokens N` — override per-stage token limit (default: `8192`)
-- `--no-verify` — skip the `tsc --noEmit --strict` verification stage
+- `--no-verify` — skip the `tsc --noEmit --strict` / `ruby -w -c` verification stage
 - `--no-log` — skip writing the redacted JSONL trace under `logs/`
 
-Demo 9 also renders fenced code blocks with zero-dependency streaming ANSI syntax highlighting, line numbers, inline prose formatting, and `VERDICT` badges (`src/support/code-highlight.ts`, disabled automatically on non-TTY stdout), and logs structured `http.*`, `span.*`, `usage.*`, and `verify.tsc` events to `logs/opencode-multi-agent-<runId>.jsonl` (gitignored).
+Demo 9 also renders fenced TypeScript/JavaScript/JSON/Ruby code blocks with zero-dependency streaming ANSI syntax highlighting, line numbers, inline prose formatting, and `VERDICT` badges (`src/support/code-highlight.ts`, disabled automatically on non-TTY stdout), and logs structured `http.*`, `span.*`, `usage.*`, and `verify.code` events to `logs/opencode-multi-agent-<runId>.jsonl` (gitignored).
 
 ## Live mode (real Ollama)
 
