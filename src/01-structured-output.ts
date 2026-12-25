@@ -117,7 +117,7 @@ async function main(): Promise<void> {
         },
         { role: 'user', content: TICKET },
       ],
-      options: { temperature: 0.2 },
+      options: { temperature: 0.2, num_predict: 1024 },
     },
     TicketAnalysis,
   );
