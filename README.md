@@ -1,6 +1,6 @@
 # ollama-sdk-starter
 
-A runnable starter for [`@nemesis-oss/ollama-sdk`](https://www.npmjs.com/package/@nemesis-oss/ollama-sdk) — the production-grade TypeScript SDK for Ollama. Six focused demos covering the patterns developers reach for first:
+A runnable starter for [`@nemesis-oss/ollama-sdk`](https://www.npmjs.com/package/@nemesis-oss/ollama-sdk) — the production-grade TypeScript SDK for Ollama. Eight focused demos covering the patterns developers reach for first:
 
 | Demo | What it shows | SDK features |
 |---|---|---|
@@ -17,7 +17,8 @@ A runnable starter for [`@nemesis-oss/ollama-sdk`](https://www.npmjs.com/package
 
 ```bash
 npm install
-npm run demo
+npm run demo        # runs demos 1–6
+npm run demo:all    # runs all 8 demos
 ```
 
 With no environment variables set, the starter runs in **DEMO mode**: it boots the SDK's own in-memory mock server (`@nemesis-oss/ollama-sdk/testing`) with scripted routes, so every demo executes end-to-end with **no network, no Ollama daemon, no GPU**. The route registrations in each demo file are themselves working examples of how to script the mock server in your own tests.

@@ -30,7 +30,7 @@ const TicketAnalysis = z.object({
   teams: z.array(z.enum(['frontend', 'backend', 'sre', 'security', 'docs'])),
   actionItems: z
     .array(z.string())
-    .max(10)
+    .max(25)
     .describe('Atomic, single-sentence action item without markdown headers or sub-bullets'),
 });
 type TicketAnalysis = z.infer<typeof TicketAnalysis>;
@@ -113,11 +113,11 @@ async function main(): Promise<void> {
         {
           role: 'system',
           content:
-            'You are an incident triage assistant. Analyze the ticket and provide a concise summary in English. Each action item must be a single plain-text sentence.',
+            'You are an incident triage assistant. Analyze the ticket and provide a concise summary in English with 3 to 6 clear action items.',
         },
         { role: 'user', content: TICKET },
       ],
-      options: { temperature: 0.2 },
+      options: { temperature: 0.2, num_predict: 1024 },
     },
     TicketAnalysis,
   );
