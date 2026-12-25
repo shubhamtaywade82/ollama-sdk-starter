@@ -33,6 +33,8 @@ When `OPENCODE_API_KEY` is set (in `.env` or your shell) and `OLLAMA_PROVIDER` i
 - **Privacy:** Check the startup privacy summary printed from live catalog metadata (contributor tier models typically report `training=true, zdr=false` — avoid sensitive prompts).
 - **Allowance guard:** Kept off for zero-cost models so they remain usable even when the monthly Go allowance window is at `100%`.
 
+Copy `.env.example` to `.env` for a quick template of all supported variables.
+
 ```bash
 export OPENCODE_API_KEY=oc_sk_...
 
@@ -96,4 +98,5 @@ Each demo file is ~100 lines of commented, copy-pasteable code. From there, the 
 ## Requirements
 
 - Node.js >= 20
+- Ruby (optional — only needed for `--lang ruby` `ruby -w -c` verification in Demo 9)
 - No other services — unless you opt into live mode
